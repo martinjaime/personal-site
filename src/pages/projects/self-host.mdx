@@ -8,7 +8,7 @@ state: published
 
 > "Mom, can we have cloud hosting?" <br/>
 > "We have cloud hosting at home." <br/>
-> The cloud hosting: <br/>
+> The cloud hosting at home: <br/>
 
 # Self-Hosted K8s with K3s
 
@@ -24,21 +24,25 @@ services. Some (but not all) of the services running on the cluster:
   services
 - **Forgejo** - git hosting, docker registry, and CI/CD
 
-## Motivation
+The main users of these services are myself and my wife. The heaviest user,
+however, is my sister who will soon be using it from across the country to watch
+her favorite shows and movies. We'll see how that goes.
 
-From the very beginning, the motivation for this project was to fill a hole in
-my skills. It was meant to be a generally fun learning project to practice
-orchestrating containers with Kubernetes, but it later evolved into an ongoing
-hobby to take ownership of my data and to deploy and manage my own services with
-self hosted CI/CD. Minimally, the short term goal was to expose Immich to be
-able to fully replace Google Photos. Any service I used should be reachable at a
-convenient domain name.
+## Motivation/Purpose
+
+From the very beginning, the aim for this project was to fill a hole in my
+skills. It was meant to be a fun learning project to practice orchestrating
+containers with Kubernetes, but it later evolved into an ongoing hobby to take
+ownership of my data and to deploy and manage my own services with self hosted
+CI/CD. Minimally, the short term goal was to expose Immich to be able to fully
+replace Google Photos. Any service I used should be reachable at a convenient
+domain name.
 
 ## Hardware
 
-To start, I only used two raspberry pi 4s. As of writing, I have removed them one
-by one and replaced them with two Thinkcentre Tiny PCs that are tucked away in
-the living room media cabinet.
+To start, I only used two raspberry pi 4s. As of writing, I have since replaced
+them with two Thinkcentre Tiny PCs that are tucked away in the living room media
+cabinet.
 
 - 2x Thinkcentre Tiny PCs
 - 1x Raspberry Pi 4 as a Wireguard VPN gateway
@@ -94,18 +98,24 @@ the scream test would suffice for me.
 Security was a concern since opening ports was a requirement. Initially I opted
 to simply expose Immich with Authelia as an
 [OIDC](https://openid.net/developers/how-connect-works/) provider on
-`immich.mydomain.com`. And while I wanted to trust authelia to keep my data
-secure, the multiple probing requests I would see on nginx logs made me feel
-uneasy. Thankfully all those requests were aimed at my root domain, which is
+`immich.mydomain.com`. And while I wanted to naively trust Authelia to keep my data
+secure, the multiple probing requests I would see in nginx logs made me feel
+uneasy. Thankfully all those requests were aimed at my root domain, which was
 configured to not respond at all rather than the default behavior of responding
 with a 404.
 
 [Crowdsec](https://doc.crowdsec.net/u/getting_started/intro) quickly came up as
 the option to have the most seamless integration into a kubernetes cluster. The
-main downside, is that the Crowdsec remediation component is not compatible with
-nginx since nginx stopped supporting Lua. So the public reverse proxy was
-replaced with [Traefik](https://traefik.io/traefik). Within hours, the security
-engine caught probing requests and the IPs were blocked.
+main downside, is that the Crowdsec remediation component (the piece that does
+that monitors and acts on a client's request) is not compatible with nginx since
+nginx stopped supporting Lua. So the public reverse proxy was replaced with
+[Traefik](https://traefik.io/traefik). Crowdsec then monitors Traefik logs and
+blocks IPs that the remediation component deems malicious based on crowdsourced
+lists of malicious IPs and the behavior of the requests. Within hours, the
+security engine caught probing requests and the IPs were blocked. Unfortunately,
+as of writing, I have not figured out how to configure Traefik to ignore
+requests that come to my root domain. Instead, I created a policy to block any
+IP that makes a request to a host that doesn't exist such as the root domain.
 
 ## CI/CD Pipelines
 
@@ -134,26 +144,34 @@ documentation.
 ## Some Lessons Learned
 
 **NFS from localhost** became an issue with high activity apps like Immich. One
-instance where I attempted to upload many assets and cancel some created an NFS
-deadlock that slowly caused pods to start failing. The solution was to assign
-the Immich pod to prefer the node that was hosting the NFS, then point its
-persistent volume at the filesystem rather than at the NFS.
+instance where I attempted to upload many large assets while canceling some
+uploads, created an NFS deadlock that slowly caused pods to start failing. The
+solution was to assign the Immich pod to prefer the node that was hosting the
+NFS, then point its persistent volume at the filesystem rather than at the NFS.
 
-**Adding a switch** wasted so much of my time when DNS suddenly started failing.
-The problem was that this new switch comes with the same IP address as the IP I
-assigned to the Pihole. Ultimately, the big tell was that when I read the
-device's MAC address at the Pihole's IP, it returned two different MAC addresses
-from two different clients: a pod that could still talk to pihole and from my
-MacBook. This let me look up the manufacturer to compare the MAC addresses and
-found that one of them was Asus. And the only Asus device in my network that I
-knew of was that network switch. The quick solution was to change the Pihole's
-IP address to avoid having to deal with managing one more piece of hardware.
+**Adding a network switch** wasted so much of my time when DNS suddenly started
+failing. The problem was that this new switch comes with the same IP address as
+the IP I assigned to the Pihole. Ultimately, the big tell was that when I read
+the device's MAC address at the Pihole's IP, it returned two different MAC
+addresses when probed from two different clients: a pod that could still talk to
+pihole and from my MacBook. Since it's possible to [look up the vendor by MAC
+address](https://maclookup.app/), I found that one of them was from Asus. The
+only Asus device in my network that I knew of was the new network switch. The
+quick solution was to change the Pihole's IP address to avoid having to deal
+with managing one more piece of hardware.
 
 **A 14GB SD card was not enough for a Pi control plane.** The SD card was so
 small because I acquired the Raspberry Pis from my wife who got them from work.
 With all the tinkering I was doing, the control node was building up enough
-images that were not getting cleared, causing pods not being able to start. To
-get around this, there were two instances where I had to ssh into the pi and
-clear all the junk it had accumulated. Eventually, I removed the pi and assigned
-the control plane to one of the Lenovos.
+images that were not getting cleared fast enough, causing pods not being able to
+start when pulling new images. To get around this, there were two instances
+where I had to ssh into the pi and clear all the junk it had accumulated. The
+plan was to remove the pi anyway, so I removed it and assigned the control plane
+to one of the Lenovos.
 
+## Future Plans
+
+- [ ] Add a dedicated NAS for storage
+- [ ] Incorporate FluxCD for real GitOps deployment
+- [x] Monitoring with Grafana and Loki
+- [ ] Ephemeral PR preview environments for testing personal projects
